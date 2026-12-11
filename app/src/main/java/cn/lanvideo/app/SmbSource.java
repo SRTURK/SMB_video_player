@@ -21,14 +21,22 @@ public final class SmbSource extends BaseDataSource {
     private boolean opened;
     private final byte[] cache=new byte[256*1024];
     private int cachePosition,cacheLimit;
-    public SmbSource(CIFSContext context) { super(true); this.context=context; }
+    private final long listedLength;
+    private boolean firstRead;
+    public SmbSource(CIFSContext context) { this(context, C.LENGTH_UNSET); }
+    SmbSource(CIFSContext context, long listedLength) {
+        super(true);
+        this.context = context;
+        this.listedLength = listedLength;
+    }
     @Override public long open(DataSpec spec) throws IOException {
         transferInitializing(spec);
         uri=spec.uri;
         try {
             // jcifs expects literal SMB paths, whereas Media3 URIs are percent encoded.
             file=new SmbFile(Uri.decode(uri.toString()),context);
-            long length=file.length();
+            long length = listedLength > 0 && spec.position < listedLength ? listedLength : file.length();
+            firstRead = true;
             input=new SmbFileInputStream(file);
             if(spec.position>length) throw new EOFException("视频位置超出文件大小");
             // jcifs skip updates its remote read offset without reading discarded bytes.
@@ -46,7 +54,9 @@ public final class SmbSource extends BaseDataSource {
         if(length==0) return 0;
         if(remaining==0) return C.RESULT_END_OF_INPUT;
         if(cachePosition==cacheLimit) {
-            cacheLimit=input.read(cache,0,(int)Math.min(cache.length,remaining));
+            int readSize = firstRead ? 32 * 1024 : cache.length;
+            cacheLimit=input.read(cache,0,(int)Math.min(readSize,remaining));
+            firstRead = false;
             cachePosition=0;
             if(cacheLimit<=0) throw new EOFException("远程视频读取中断");
         }

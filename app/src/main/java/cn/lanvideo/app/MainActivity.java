@@ -26,7 +26,7 @@ import java.text.SimpleDateFormat;
 
 @androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
 public class MainActivity extends Activity {
-    private final int BG=Color.rgb(255,255,255), CARD=Color.rgb(243,245,248), INK=Color.rgb(27,31,37), MUTED=Color.rgb(129,136,146), ACCENT=Color.rgb(40,107,239);
+    private final int BG=Color.rgb(255,255,255), CARD=Color.rgb(243,245,248), INK=Color.rgb(27,31,37), MUTED=Color.rgb(91,101,114), ACCENT=Color.rgb(40,107,239);
     private final ExecutorService io=Executors.newSingleThreadExecutor();
     private android.content.SharedPreferences prefs;
     private CIFSContext smb;
@@ -37,6 +37,7 @@ public class MainActivity extends Activity {
     private final android.os.Handler browserHandler=new android.os.Handler(android.os.Looper.getMainLooper());
     private Runnable preload;
     private volatile boolean idleCoverAllowed;
+    private Entry openPhoto;
     private boolean resumed,browserScrolling;
     private int idleCoverCursor;
     private boolean idleCoverPending;
@@ -85,27 +86,87 @@ public class MainActivity extends Activity {
     private Button button(String s,Runnable action) { Button b=new Button(this); b.setText(s); b.setTextSize(14); b.setTextColor(ACCENT); b.setAllCaps(false); b.setMinWidth(0); b.setMinimumWidth(0); b.setPadding(dp(12),0,dp(12),0); b.setBackgroundColor(Color.TRANSPARENT); b.setOnClickListener(v->action.run()); return b; }
     private GradientDrawable rounded(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
     private ImageButton backButton(Runnable action,boolean dark){ImageButton b=new ImageButton(this);b.setImageResource(cn.lanvideo.app.R.drawable.ic_back);b.setColorFilter(dark?Color.WHITE:INK);b.setContentDescription("返回上一级");b.setPadding(dp(10),dp(10),dp(10),dp(10));b.setBackgroundColor(Color.TRANSPARENT);b.setOnClickListener(v->action.run());return b;}
+    private ImageButton moreButton() {
+        ImageButton menu = new ImageButton(this);
+        menu.setImageResource(R.drawable.ic_more);
+        menu.setContentDescription("更多选项");
+        android.util.TypedValue ripple = new android.util.TypedValue();
+        getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, ripple, true);
+        menu.setBackgroundResource(ripple.resourceId);
+        menu.setOnClickListener(view -> browserMenu());
+        return menu;
+    }
     private void base(String title,String subtitle) {
         page=column(); page.setBackgroundColor(BG); page.setPadding(dp(20),dp(16),dp(20),dp(12));
         restoreBars();
-        TextView heading=text(title,28,INK); heading.setTypeface(null,Typeface.BOLD); page.addView(heading);
+        TextView heading=text(title,28,INK); heading.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL)); page.addView(heading);
         if(!subtitle.isEmpty()) page.addView(text(subtitle,14,MUTED));
         setContentView(page);
     }
     private EditText field(LinearLayout parent,String label,String value,boolean secret) {
-        parent.addView(text(label,13,MUTED));
+        TextView caption = text(label, 14, INK);
+        caption.setPadding(0, 0, 0, dp(4));
+        parent.addView(caption);
         EditText e=new EditText(this); e.setSingleLine(true); e.setTextColor(INK); e.setTextSize(16);
         e.setInputType(secret?InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD:InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        e.setText(value);e.setContentDescription(label); e.setPadding(dp(14),0,dp(14),0);e.setBackground(rounded(CARD,12));
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(50));lp.bottomMargin=dp(10);parent.addView(e,lp); return e;
+        e.setText(value);e.setId(View.generateViewId()); caption.setLabelFor(e.getId()); e.setPadding(dp(14),0,dp(14),0);e.setBackground(rounded(CARD,12));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(48));lp.bottomMargin=dp(12);parent.addView(e,lp); return e;
     }
+    private java.util.ArrayList<String> recentHosts() {
+        String saved = prefs.getString("recentHosts", prefs.getString("host", ""));
+        java.util.ArrayList<String> hosts = new java.util.ArrayList<>();
+        for (String address : saved.split("\n")) {
+            if (!address.isEmpty()) hosts.add(address);
+        }
+        return hosts;
+    }
+
+    private String updatedHosts(String currentHost) {
+        java.util.ArrayList<String> hosts = recentHosts();
+        hosts.removeIf(currentHost::equalsIgnoreCase);
+        hosts.add(0, currentHost);
+        return String.join("\n", hosts.subList(0, Math.min(8, hosts.size())));
+    }
+
+    private void addHostHistory(LinearLayout form) {
+        LinearLayout.LayoutParams original = (LinearLayout.LayoutParams) host.getLayoutParams();
+        form.removeView(host);
+        LinearLayout row = new LinearLayout(this);
+        row.setBackground(rounded(CARD, 12));
+        row.setClipToOutline(true);
+        host.setBackgroundColor(Color.TRANSPARENT);
+        form.addView(row, original);
+        row.addView(host, new LinearLayout.LayoutParams(0, -1, 1));
+        ImageButton history = new ImageButton(this);
+        history.setImageResource(R.drawable.ic_expand);
+        history.setColorFilter(MUTED);
+        android.util.TypedValue ripple = new android.util.TypedValue();
+        getTheme().resolveAttribute(android.R.attr.selectableItemBackground, ripple, true);
+        history.setBackgroundResource(ripple.resourceId);
+        history.setContentDescription("最近连接的地址");
+        row.addView(history, dp(48), -1);
+        history.setEnabled(!recentHosts().isEmpty());
+        history.setAlpha(history.isEnabled() ? 1f : .4f);
+        history.setOnClickListener(view -> {
+            PopupMenu menu = new PopupMenu(this, history);
+            for (String address : recentHosts()) menu.getMenu().add(address);
+            menu.setOnMenuItemClickListener(item -> {
+                host.setText(item.getTitle());
+                host.setSelection(host.length());
+                return true;
+            });
+            menu.show();
+        });
+    }
+
     private void showConnect() {
         browserVisible=false;
         stopPreload();if(folders!=null){folders.close();folders=null;}fileList=null;scrollPositions.clear();
-        base("连接电脑","简映 SMB · 你的远程视频文件夹");
-        ScrollView scroll=new ScrollView(this); LinearLayout form=column(); scroll.addView(form); page.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        base("连接电脑","通过 SMB 打开电脑上的共享文件夹");
+        ScrollView scroll=new ScrollView(this); LinearLayout form=column(); form.setPadding(0, dp(16), 0, dp(12)); scroll.addView(form); page.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         host=field(form,"电脑 IP 或主机名",prefs.getString("host",""),false);
-        share=field(form,"共享名称（可留空，先列出共享）",prefs.getString("share",""),false);
+        addHostHistory(form);
+        share=field(form,"共享名称（留空浏览全部共享）",prefs.getString("share",""),false);
         user=field(form,"用户名（匿名共享可留空）",prefs.getString("user",""),false);
         String savedPassword="";boolean keyFailed=false;
         try{savedPassword=CredentialStore.read(prefs);}catch(Exception e){CredentialStore.clear(prefs);keyFailed=true;}
@@ -145,7 +206,7 @@ public class MainActivity extends Activity {
                 CIFSContext ready=next;
                 String storageError="";
                 try{if(save)CredentialStore.save(prefs,p);else CredentialStore.clear(prefs);}catch(Exception e){storageError="已连接，但密码保存失败，下次需要重新输入。";CredentialStore.clear(prefs);}
-                prefs.edit().putString("host",finalHost).putString("share",finalShare).putString("user",u).putString("domain",d).putBoolean("remember",save).putBoolean("autoConnect",save&&storageError.isEmpty()).apply();
+                prefs.edit().putString("recentHosts",updatedHosts(finalHost)).putString("host",finalHost).putString("share",finalShare).putString("user",u).putString("domain",d).putBoolean("remember",save).putBoolean("autoConnect",save&&storageError.isEmpty()).apply();
                 String notice=storageError;
                 runOnUiThread(()->{ if(dead) {new Thread(()->closeContext(ready)).start();return;} smb=ready;folders=new FolderRepository<>(path->readFolder(path,ready));folders.seed(url,found);scrollPositions.clear(); root=url; current=url; entries=found; busy=false; pass.setText(""); showBrowser();if(!notice.isEmpty())Toast.makeText(this,notice,Toast.LENGTH_LONG).show(); });
             } catch(Exception e) {
@@ -166,7 +227,7 @@ public class MainActivity extends Activity {
                     String name=f.getName().replaceAll("/$","");
                     if(name.equals(".") || name.equals("..") || name.endsWith("$"))continue;
                     boolean folder=f.isDirectory();
-                    if(!folder&&!isVideo(name))continue;
+                    if(!folder&&!isVideo(name)&&!RemotePhoto.supports(name))continue;
                     list.add(new Entry(name,url+Uri.encode(name)+(folder?"/":""),folder,folder?0:f.length(),f.lastModified()));
                 }
             } finally { for(SmbFile f:files)f.close(); }
@@ -179,19 +240,20 @@ public class MainActivity extends Activity {
         page=column();page.setBackgroundColor(BG);page.setPadding(dp(16),dp(8),dp(16),0);setContentView(page);
         LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);
         header.addView(backButton(this::up,false),new LinearLayout.LayoutParams(dp(48),dp(56)));
-        TextView heading=text(current.equals(root)?"远程文件":folderName(current),24,INK);heading.setTypeface(null,Typeface.BOLD);heading.setSingleLine(true);heading.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        header.addView(heading,new LinearLayout.LayoutParams(0,dp(56),1));header.addView(button("•••",this::browserMenu),new LinearLayout.LayoutParams(dp(48),dp(56)));page.addView(header);
+        TextView heading=text(current.equals(root)?"远程文件":folderName(current),24,INK);heading.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));heading.setSingleLine(true);heading.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        header.addView(heading,new LinearLayout.LayoutParams(0,dp(56),1));header.addView(moreButton(),new LinearLayout.LayoutParams(dp(48),dp(56)));page.addView(header);
         HorizontalScrollView trail=new HorizontalScrollView(this);trail.setHorizontalScrollBarEnabled(false);LinearLayout crumbs=new LinearLayout(this);trail.addView(crumbs);
         crumbs.addView(button("电脑",()->load(root)));
         String relative=current.startsWith(root)?current.substring(root.length()):"";String path=root;
         for(String part:relative.split("/")){if(part.isEmpty())continue;crumbs.addView(text("›",14,MUTED));path+=part+"/";String destination=path;crumbs.addView(button(Uri.decode(part),()->load(destination)));}
         page.addView(trail,new LinearLayout.LayoutParams(-1,dp(44)));trail.post(()->trail.fullScroll(View.FOCUS_RIGHT));
         LinearLayout tools=new LinearLayout(this);tools.setGravity(Gravity.CENTER_VERTICAL);
-        int videos=0;for(Entry e:entries)if(!e.folder)videos++;
-        status=text(videos+" 个视频 · "+(entries.size()-videos)+" 个文件夹",12,MUTED);tools.addView(status,new LinearLayout.LayoutParams(0,-2,1));
+        int videos=0, photos=0;
+        for(Entry e:entries) if(!e.folder){if(RemotePhoto.supports(e.name)) photos++; else videos++;}
+        status=text(videos+" 个视频 · "+photos+" 张图片 · "+(entries.size()-videos-photos)+" 个文件夹",12,MUTED);tools.addView(status,new LinearLayout.LayoutParams(0,-2,1));
         tools.addView(button(sortLabels[sort]+(descending?" ↓":" ↑"),this::sortDialog));page.addView(tools,new LinearLayout.LayoutParams(-1,dp(46)));
         View divider=new View(this);divider.setBackgroundColor(CARD);page.addView(divider,new LinearLayout.LayoutParams(-1,dp(1)));
-        if(entries.isEmpty()){TextView empty=text("暂无视频\n这里只显示视频文件和文件夹",16,MUTED);empty.setGravity(Gravity.CENTER);page.addView(empty,new LinearLayout.LayoutParams(-1,0,1));return;}
+        if(entries.isEmpty()){TextView empty=text("此目录没有可浏览的内容\n支持视频、图片和文件夹",16,MUTED);empty.setGravity(Gravity.CENTER);page.addView(empty,new LinearLayout.LayoutParams(-1,0,1));return;}
         ListView list=new ListView(this);list.setDivider(null);list.setVerticalScrollBarEnabled(false);list.setClipToPadding(false);list.setPadding(0,dp(8),0,dp(12));
         fileList=list;displayedPath=current;
         page.addView(list,new LinearLayout.LayoutParams(-1,0,1));
@@ -207,17 +269,17 @@ public class MainActivity extends Activity {
                 int width=e.folder?52:Math.round(rowWidth*.4f/getResources().getDisplayMetrics().density);
                 int height=e.folder?52:Math.round(width*9f/16f);
                 if(e.folder){cover.setImageResource(cn.lanvideo.app.R.drawable.ic_folder);cover.setPadding(dp(8),dp(8),dp(8),dp(8));}
-                else{cover.setImageResource(cn.lanvideo.app.R.drawable.ic_video_placeholder);CIFSContext ctx=smb;cover.post(()->thumbnails.load(cover,e.url,e.modified,e.bytes,ctx,()->!dead&&browserVisible&&generation==token&&cover.isAttachedToWindow()));}
+                else{cover.setImageResource(RemotePhoto.supports(e.name) ? android.R.drawable.ic_menu_gallery : R.drawable.ic_video_placeholder);CIFSContext ctx=smb;cover.post(()->thumbnails.load(cover,e.url,e.modified,e.bytes,ctx,()->!dead&&browserVisible&&generation==token&&cover.isAttachedToWindow()));}
                 row.addView(cover,new LinearLayout.LayoutParams(dp(width),dp(height)));
-                LinearLayout detail=column();detail.setPadding(dp(14),0,0,0);detail.setGravity(Gravity.CENTER_VERTICAL);
-                TextView title=text(e.name,15,INK);title.setPadding(0,0,0,dp(7));title.setMaxLines(2);title.setEllipsize(android.text.TextUtils.TruncateAt.END);title.setLineSpacing(dp(2),1);detail.addView(title);
-                TextView meta=text(e.folder?"文件夹":size(e.bytes)+"  ·  "+new SimpleDateFormat("MM-dd",Locale.CHINA).format(new Date(e.modified)),11,MUTED);meta.setPadding(0,0,0,0);detail.addView(meta);
+                LinearLayout detail=column();detail.setPadding(dp(16),0,0,0);detail.setGravity(Gravity.CENTER_VERTICAL);
+                TextView title=text(e.name,15,INK);title.setPadding(0,0,0,dp(8));title.setMaxLines(2);title.setEllipsize(android.text.TextUtils.TruncateAt.END);title.setLineSpacing(dp(2),1);detail.addView(title);
+                TextView meta=text(e.folder?"文件夹":size(e.bytes)+"  ·  "+new SimpleDateFormat("MM-dd",Locale.CHINA).format(new Date(e.modified)),12,MUTED);meta.setPadding(0,0,0,0);detail.addView(meta);
                 row.addView(detail,new LinearLayout.LayoutParams(0,-2,1));
                 if(e.folder)row.addView(text("›",24,MUTED));
                 return row;
             }
         });
-        list.setOnItemClickListener((p,v,pos,id)->{if(busy)return;Entry e=entries.get(pos);if(e.folder)load(e.url);else play(e);});
+        list.setOnItemClickListener((p,v,pos,id)->{if(busy)return;Entry e=entries.get(pos);if(e.folder)load(e.url);else if(RemotePhoto.supports(e.name))showPhoto(e);else play(e);});
         ScrollPosition saved=scrollPositions.get(current);
         if(saved!=null){int index=Math.min(saved.index,entries.size()-1);for(int i=0;i<entries.size();i++)if(entries.get(i).url.equals(saved.anchor)){index=i;break;}list.setSelectionFromTop(Math.max(0,index),saved.top);}
         list.setOnScrollListener(new AbsListView.OnScrollListener(){public void onScrollStateChanged(AbsListView v,int state){browserScrolling=state!=SCROLL_STATE_IDLE;if(browserScrolling)idleCoverAllowed=false;if(state==SCROLL_STATE_IDLE)schedulePreload(token);else if(preload!=null)browserHandler.removeCallbacks(preload);}public void onScroll(AbsListView v,int first,int count,int total){schedulePreload(token);}});
@@ -262,6 +324,74 @@ public class MainActivity extends Activity {
             return descending?-Integer.signum(c):c;
         });
     }
+    private void closePhoto() {
+        openPhoto = null;
+        showBrowser();
+    }
+
+    private void showPhoto(Entry entry) {
+        if (browserVisible) rememberScroll();
+        fileList = null;
+        stopPreload();
+        idleCoverAllowed = false;
+        browserVisible = false;
+        int token = ++generation;
+        openPhoto = entry;
+        LinearLayout screen = column();
+        screen.setBackgroundColor(Color.BLACK);
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.addView(backButton(this::closePhoto, true), dp(56), dp(56));
+        TextView title = text(entry.name, 16, Color.WHITE);
+        title.setSingleLine(true);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        screen.addView(header);
+        FrameLayout frame = new FrameLayout(this);
+        ImageView image = new ImageView(this);
+        image.setContentDescription(entry.name);
+        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        frame.addView(image, new FrameLayout.LayoutParams(-1,-1));
+        TextView message = text("正在读取图片…", 14, Color.WHITE);
+        message.setGravity(Gravity.CENTER);
+        frame.addView(message, new FrameLayout.LayoutParams(-1,-2,Gravity.CENTER));
+        screen.addView(frame, new LinearLayout.LayoutParams(-1,0,1));
+        ArrayList<Entry> photos = new ArrayList<>();
+        for (Entry item : entries) if (!item.folder && RemotePhoto.supports(item.name)) photos.add(item);
+        int index = photos.indexOf(entry);
+        LinearLayout navigation = new LinearLayout(this);
+        navigation.setGravity(Gravity.CENTER);
+        Button previous = button("上一张", () -> showPhoto(photos.get(index - 1)));
+        Button next = button("下一张", () -> showPhoto(photos.get(index + 1)));
+        previous.setEnabled(index > 0);
+        next.setEnabled(index + 1 < photos.size());
+        for (Button action : new Button[]{previous,next}) action.setTextColor(action.isEnabled()?Color.WHITE:0xff777777);
+        navigation.addView(previous,dp(88),dp(52));
+        navigation.addView(text((index+1)+" / "+photos.size(),14,Color.LTGRAY));
+        navigation.addView(next,dp(88),dp(52));
+        screen.addView(navigation);
+        setContentView(screen);
+        hideBars();
+        CIFSContext context = smb;
+        io.execute(() -> {
+            if (generation != token) return;
+            try {
+                android.graphics.Bitmap bitmap = RemotePhoto.read(entry.url, context, getCacheDir(), 3072, () -> generation == token);
+                runOnUiThread(() -> {
+                    if (generation != token) return;
+                    image.setImageBitmap(bitmap);
+                    message.setVisibility(View.GONE);
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    if (generation != token) return;
+                    android.util.Log.w("PhotoRead", "Decode failed: " + error.getClass().getSimpleName()); message.setText("图片读取失败，点此重试");
+                    message.setOnClickListener(v -> showPhoto(entry));
+                });
+            }
+        });
+    }
+
     private void play(Entry entry) {
         if(player!=null)releasePlayer();
         rememberScroll();fileList=null;stopPreload();
@@ -272,7 +402,10 @@ public class MainActivity extends Activity {
         screen.addView(playerView,new FrameLayout.LayoutParams(-1,-1));
         setContentView(screen);
         CIFSContext context=smb;
-        player=new ExoPlayer.Builder(this).setMediaSourceFactory(new DefaultMediaSourceFactory(()->new SmbSource(context))).build();
+        androidx.media3.exoplayer.DefaultLoadControl buffering = new androidx.media3.exoplayer.DefaultLoadControl.Builder()
+                .setBufferDurationsMs(50000, 50000, 650, 2000)
+                .build();
+        player=new ExoPlayer.Builder(this).setLoadControl(buffering).setMediaSourceFactory(new DefaultMediaSourceFactory(()->new SmbSource(context, entry.bytes))).build();
         playerView.setPlayer(player);
         Entry previous=adjacentVideo(entry.url,-1),next=adjacentVideo(entry.url,1);
         playbackControls=new PlaybackControls(this,player,playerView,entry.name,this::stopPlayback,this::speedDialog,previous==null?null:()->play(previous),next==null?null:()->play(next));screen.addView(playbackControls,new FrameLayout.LayoutParams(-1,-1));
@@ -289,7 +422,7 @@ public class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         hideBars();
     }
-    private Entry adjacentVideo(String url,int direction){int index=-1;for(int i=0;i<entries.size();i++)if(entries.get(i).url.equals(url)){index=i;break;}if(index<0)return null;for(int i=index+direction;i>=0&&i<entries.size();i+=direction)if(!entries.get(i).folder)return entries.get(i);return null;}
+    private Entry adjacentVideo(String url,int direction){int index=-1;for(int i=0;i<entries.size();i++)if(entries.get(i).url.equals(url)){index=i;break;}if(index<0)return null;for(int i=index+direction;i>=0&&i<entries.size();i+=direction)if(!entries.get(i).folder && isVideo(entries.get(i).name))return entries.get(i);return null;}
     private void hideBars(){
         getWindow().setStatusBarColor(Color.BLACK);getWindow().setNavigationBarColor(Color.BLACK);
         if(Build.VERSION.SDK_INT>=28){WindowManager.LayoutParams lp=getWindow().getAttributes();lp.layoutInDisplayCutoutMode=WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;getWindow().setAttributes(lp);}
@@ -303,13 +436,13 @@ public class MainActivity extends Activity {
         if(Build.VERSION.SDK_INT>=30){getWindow().setDecorFitsSystemWindows(true);WindowInsetsController c=getWindow().getInsetsController();if(c!=null){c.show(WindowInsets.Type.systemBars());c.setSystemBarsAppearance(WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);}}
         else getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
     }
-    @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(focused){if(player!=null)hideBars();else restoreBars();}}
-    @Override public void onConfigurationChanged(android.content.res.Configuration config){super.onConfigurationChanged(config);if(player!=null)hideBars();else if(browserVisible)showBrowser();}
+    @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(focused){if(player!=null || openPhoto!=null)hideBars();else restoreBars();}}
+    @Override public void onConfigurationChanged(android.content.res.Configuration config){super.onConfigurationChanged(config);if(player!=null || openPhoto!=null)hideBars();else if(browserVisible)showBrowser();}
     private void speedDialog() {
         float[] rates={.25f,.5f,.75f,1f,1.25f,1.5f,1.75f,2f,2.5f,3f};
         String[] labels=new String[rates.length]; int selected=3;
-        for(int i=0;i<rates.length;i++){labels[i]=rates[i]+"×";if(rates[i]==speed)selected=i;}
-        new AlertDialog.Builder(this).setTitle("播放速度").setSingleChoiceItems(labels,selected,(d,w)->{speed=rates[w];prefs.edit().putFloat("speed",speed).apply();if(player!=null)player.setPlaybackSpeed(speed);Button b=getWindow().getDecorView().findViewWithTag("speed");if(b!=null)b.setText(speed+"×");d.dismiss();}).show();
+        for(int i=0;i<rates.length;i++){labels[i]=PlaybackControls.speedLabel(rates[i]);if(rates[i]==speed)selected=i;}
+        new AlertDialog.Builder(this).setTitle("播放速度").setSingleChoiceItems(labels,selected,(d,w)->{speed=rates[w];prefs.edit().putFloat("speed",speed).apply();if(player!=null)player.setPlaybackSpeed(speed);Button b=getWindow().getDecorView().findViewWithTag("speed");if(b!=null)b.setText(PlaybackControls.speedLabel(speed));d.dismiss();}).show();
     }
     private void savePosition() {
         if(player!=null && !playingUrl.isEmpty()) {
@@ -319,7 +452,7 @@ public class MainActivity extends Activity {
     }
     private void releasePlayer() {if(playbackControls!=null){playbackControls.dispose();playbackControls=null;} if(player!=null){savePosition();playerView.setPlayer(null);player.release();player=null;} getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); }
     private void stopPlayback() {releasePlayer();setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);showBrowser();}
-    @Override public void onBackPressed() {if(player!=null)stopPlayback();else if(smb!=null && !current.equals(root))up();else if(smb!=null){CIFSContext old=smb;smb=null;generation++;busy=false;io.execute(()->closeContext(old));showConnect();}else super.onBackPressed();}
+    @Override public void onBackPressed() {if(openPhoto!=null)closePhoto();else if(player!=null)stopPlayback();else if(smb!=null && !current.equals(root))up();else if(smb!=null){CIFSContext old=smb;smb=null;generation++;busy=false;io.execute(()->closeContext(old));showConnect();}else super.onBackPressed();}
     @Override protected void onResume(){super.onResume();resumed=true;browserHandler.removeCallbacks(idleCovers);browserHandler.postDelayed(idleCovers,2000);}
     @Override protected void onPause(){super.onPause();resumed=false;idleCoverAllowed=false;browserHandler.removeCallbacks(idleCovers);if(playbackControls!=null)playbackControls.cancelGesture();if(player!=null){savePosition();player.pause();}}
     @Override protected void onDestroy(){dead=true;generation++;stopPreload();if(folders!=null)folders.close();browserHandler.removeCallbacksAndMessages(null);thumbnails.close();releasePlayer();CIFSContext old=smb;io.execute(()->closeContext(old));io.shutdown();super.onDestroy();}

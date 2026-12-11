@@ -109,6 +109,44 @@ public class DeviceSmokeTest {
             inst.runOnMainSync(()->{try{android.widget.ListView list=(android.widget.ListView)field(a,"fileList");assertEquals(position[0],list.getFirstVisiblePosition());assertEquals(offset[0],list.getChildAt(0).getTop());}catch(Exception e){throw new RuntimeException(e);}});
         }finally{inst.runOnMainSync(a::finish);}
     }
+    @Test public void browseSmbPhotos() throws Exception {
+        Assume.assumeTrue(InstrumentationRegistry.getArguments().containsKey("photoFixture"));
+        var inst = InstrumentationRegistry.getInstrumentation();
+        Activity a = inst.startActivitySync(new Intent(inst.getTargetContext(), MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        try {
+            inst.runOnMainSync(() -> {
+                try {
+                    ((android.widget.EditText)field(a,"host")).setText("127.0.0.1:1445");
+                    ((android.widget.EditText)field(a,"share")).setText("fixture");
+                    call(a,"connect");
+                } catch(Exception e){throw new RuntimeException(e);}
+            });
+            await(inst, () -> {
+                try {return field(a,"fileList") != null;} catch(Exception e){throw new RuntimeException(e);}
+            },new AtomicReference<>());
+            inst.runOnMainSync(() -> {
+                try {
+                    android.widget.ListView list=(android.widget.ListView)field(a,"fileList");
+                    assertEquals(2,list.getCount());
+                    list.performItemClick(list.getChildAt(0),0,0);
+                } catch(Exception e){throw new RuntimeException(e);}
+            });
+            for(String name:new String[]{"A.jpg","B.png"}){
+                await(inst,()->{
+                    java.util.ArrayList<android.view.View> matches=new java.util.ArrayList<>();
+                    a.getWindow().getDecorView().findViewsWithText(matches,name,android.view.View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+                    for(android.view.View v:matches)if(v instanceof android.widget.ImageView && ((android.widget.ImageView)v).getDrawable()!=null)return true;
+                    return false;
+                },new AtomicReference<>());
+                if(name.equals("A.jpg"))inst.runOnMainSync(()->{
+                    java.util.ArrayList<android.view.View> matches=new java.util.ArrayList<>();
+                    a.getWindow().getDecorView().findViewsWithText(matches,"下一张",android.view.View.FIND_VIEWS_WITH_TEXT);
+                    assertTrue(matches.get(0).performClick());
+                });
+            }
+            inst.runOnMainSync(()->{a.onBackPressed();try{assertNotNull(field(a,"fileList"));}catch(Exception e){throw new RuntimeException(e);}});
+        } finally {inst.runOnMainSync(a::finish);}
+    }
     private static void screenshot(android.app.Instrumentation inst,String name)throws Exception {
         inst.waitForIdleSync();Thread.sleep(250);
         android.graphics.Bitmap b=inst.getUiAutomation().takeScreenshot();if(b==null)return;

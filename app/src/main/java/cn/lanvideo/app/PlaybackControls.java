@@ -56,10 +56,10 @@ final class PlaybackControls extends FrameLayout {
         top=new LinearLayout(activity);top.setGravity(Gravity.CENTER_VERTICAL);top.setPadding(dp(16),0,dp(16),0);top.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xAA000000,0x00000000}));
         ImageButton returnButton=icon(R.drawable.ic_back,"返回",back);top.addView(returnButton,new LinearLayout.LayoutParams(dp(48),dp(56)));
         TextView name=label(title,16);name.setSingleLine(true);name.setEllipsize(android.text.TextUtils.TruncateAt.END);top.addView(name,new LinearLayout.LayoutParams(0,-2,1));addView(top,new LayoutParams(-1,dp(64),Gravity.TOP));
-        bottom=new LinearLayout(activity);bottom.setOrientation(LinearLayout.VERTICAL);bottom.setPadding(dp(16),dp(12),dp(16),dp(8));bottom.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0x00000000,0xBB000000}));
+        bottom=new LinearLayout(activity);bottom.setOrientation(LinearLayout.VERTICAL);bottom.setPadding(dp(16),dp(12),dp(16),dp(8));bottom.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0x44000000,0xCC000000}));
         LinearLayout timeline=new LinearLayout(activity);timeline.setGravity(Gravity.CENTER_VERTICAL);
-        elapsed=label("00:00",12);total=label("00:00",12);timeline.addView(elapsed,new LinearLayout.LayoutParams(dp(55),dp(40)));
-        seek=new SeekBar(activity);seek.setMax(1000);seek.setProgressTintList(ColorStateList.valueOf(0xFF63B5FF));seek.setThumbTintList(ColorStateList.valueOf(0xFF63B5FF));timeline.addView(seek,new LinearLayout.LayoutParams(0,dp(44),1));timeline.addView(total,new LinearLayout.LayoutParams(dp(55),dp(40)));bottom.addView(timeline);
+        elapsed=label("00:00",12);total=label("00:00",12);elapsed.setFontFeatureSettings("tnum"); total.setFontFeatureSettings("tnum"); total.setGravity(Gravity.END | Gravity.CENTER_VERTICAL); timeline.addView(elapsed,new LinearLayout.LayoutParams(dp(55),dp(40)));
+        seek=new SeekBar(activity);seek.setMax(1000);seek.setProgressBackgroundTintList(ColorStateList.valueOf(0xB3FFFFFF));seek.setProgressTintList(ColorStateList.valueOf(0xFF63B5FF));seek.setThumbTintList(ColorStateList.valueOf(0xFF63B5FF));timeline.addView(seek,new LinearLayout.LayoutParams(0,dp(44),1));timeline.addView(total,new LinearLayout.LayoutParams(dp(55),dp(40)));bottom.addView(timeline);
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int p,boolean user){if(user&&duration()>0)elapsed.setText(time(duration()*p/1000));}public void onStartTrackingTouch(SeekBar s){dragging=true;handler.removeCallbacks(hide);}public void onStopTrackingTouch(SeekBar s){if(duration()>0)player.seekTo(duration()*s.getProgress()/1000);dragging=false;scheduleHide();}});
         LinearLayout actions=new LinearLayout(activity);actions.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout center=new LinearLayout(activity);center.setGravity(Gravity.CENTER);
@@ -68,7 +68,7 @@ final class PlaybackControls extends FrameLayout {
         playButton=icon(R.drawable.ic_play,"播放",()->{if(player.getPlayWhenReady())player.pause();else{if(player.getPlaybackState()==Player.STATE_ENDED)player.seekTo(0);player.play();}showControls(true);});center.addView(playButton,new LinearLayout.LayoutParams(0,dp(56),1));
         nextButton=icon(R.drawable.ic_next,"下一个视频",()->{if(next!=null)next.run();});nextButton.setEnabled(next!=null);nextButton.setAlpha(next!=null?1f:.3f);center.addView(nextButton,new LinearLayout.LayoutParams(0,dp(52),1));actions.addView(center,new LinearLayout.LayoutParams(0,dp(56),2));
         speedButton=button("1×",speedDialog);speedButton.setTag("speed");actions.addView(speedButton,new LinearLayout.LayoutParams(0,dp(52),1));bottom.addView(actions);addView(bottom,new LayoutParams(-1,-2,Gravity.BOTTOM));
-        feedback=label("",13);feedback.setTextColor(0xD9FFFFFF);feedback.setPadding(dp(12),dp(7),dp(12),dp(7));GradientDrawable bubble=new GradientDrawable();bubble.setColor(0x6615191F);bubble.setCornerRadius(dp(9));feedback.setBackground(bubble);feedback.setVisibility(GONE);feedback.setTranslationY(-dp(64));addView(feedback,new LayoutParams(-2,-2,Gravity.CENTER));
+        feedback=label("",13);feedback.setFontFeatureSettings("tnum");feedback.setTextColor(0xD9FFFFFF);feedback.setPadding(dp(12),dp(7),dp(12),dp(7));GradientDrawable bubble=new GradientDrawable();bubble.setColor(0x6615191F);bubble.setCornerRadius(dp(9));feedback.setBackground(bubble);feedback.setVisibility(GONE);feedback.setTranslationY(-dp(64));addView(feedback,new LayoutParams(-2,-2,Gravity.CENTER));
         player.addListener(listener);handler.post(tick);scheduleHide();
     }
     private int dp(int x){return Math.round(x*getResources().getDisplayMetrics().density);}
@@ -77,8 +77,12 @@ final class PlaybackControls extends FrameLayout {
     private ImageButton icon(int res,String description,Runnable action){ImageButton b=new ImageButton(getContext());b.setImageResource(res);b.setColorFilter(Color.WHITE);b.setContentDescription(description);b.setPadding(dp(10),dp(10),dp(10),dp(10));b.setBackgroundColor(Color.TRANSPARENT);b.setOnClickListener(v->action.run());return b;}
     private long duration(){return Math.max(0,player.getDuration());}
     private long bounded(long position){return Math.max(0,Math.min(Math.max(0,duration()-250),position));}
+    static String speedLabel(float speed) {
+        String value = speed == (int) speed ? Integer.toString((int) speed) : Float.toString(speed);
+        return value + "×";
+    }
     static String time(long millis){long s=Math.max(0,millis)/1000;return s>=3600?String.format(Locale.ROOT,"%d:%02d:%02d",s/3600,s/60%60,s%60):String.format(Locale.ROOT,"%02d:%02d",s/60,s%60);}
-    private void update(){if(!dragging){elapsed.setText(time(player.getCurrentPosition()));total.setText(time(duration()));seek.setProgress(duration()>0?(int)(player.getCurrentPosition()*1000/duration()):0);}seek.setEnabled(duration()>0);playButton.setImageResource(player.isPlaying()?R.drawable.ic_pause:R.drawable.ic_play);playButton.setContentDescription(player.isPlaying()?"暂停":"播放");if(!boosting)speedButton.setText(String.format(Locale.ROOT,"%s×",player.getPlaybackParameters().speed));}
+    private void update(){if(!dragging){elapsed.setText(time(player.getCurrentPosition()));total.setText(time(duration()));seek.setProgress(duration()>0?(int)(player.getCurrentPosition()*1000/duration()):0);}seek.setEnabled(duration()>0);playButton.setImageResource(player.isPlaying()?R.drawable.ic_pause:R.drawable.ic_play);playButton.setContentDescription(player.isPlaying()?"暂停":"播放");if(!boosting)speedButton.setText(speedLabel(player.getPlaybackParameters().speed));}
     private void hint(String value){handler.removeCallbacks(clearFeedback);feedback.setText(value);feedback.setVisibility(VISIBLE);}
     private void clearHint(){feedback.setVisibility(GONE);}
     private void startBoost(){if(!closed&&axis==0){handler.removeCallbacks(singleTap);lastTap=0;boosting=true;normalSpeed=player.getPlaybackParameters().speed;player.setPlaybackSpeed(3f);showControls(false);clearHint();}}

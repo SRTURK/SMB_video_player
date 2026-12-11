@@ -60,14 +60,22 @@ final class ThumbnailLoader {
         public void run(){Bitmap bitmap=null;try{if(wanted())bitmap=decode();}finally{if(bitmap!=null)memory.put(key,bitmap);synchronized(ThumbnailLoader.this){pending.remove(key,this);}result.complete(bitmap);}}
         private Bitmap decode(){
             File target=new File(directory,key+".jpg"); Bitmap bitmap=BitmapFactory.decodeFile(target.getPath());
+            if(bitmap==null && RemotePhoto.supports(Uri.decode(url))){
+                try {
+                    bitmap=RemotePhoto.read(url,context,directory.getParentFile(),480,this::wanted);
+                    try(FileOutputStream out=new FileOutputStream(target)){bitmap.compress(Bitmap.CompressFormat.PNG,100,out);}
+                    trim();
+                } catch(Exception error){if(wanted())failed.put(key,SystemClock.elapsedRealtime());}
+                return bitmap;
+            }
             if(bitmap==null){
                 MediaMetadataRetriever retriever=new MediaMetadataRetriever();
                 try(RemoteData source=new RemoteData(url,context,this::wanted)) {
                     retriever.setDataSource(source);
                     byte[] artwork=retriever.getEmbeddedPicture();
                     if(artwork!=null)bitmap=BitmapFactory.decodeByteArray(artwork,0,artwork.length);
-                    if(bitmap==null)bitmap=Build.VERSION.SDK_INT>=27?retriever.getScaledFrameAtTime(1_000_000,MediaMetadataRetriever.OPTION_CLOSEST_SYNC,480,270):retriever.getFrameAtTime(1_000_000,MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
-                    if(bitmap==null)bitmap=retriever.getFrameAtTime(0,MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                    if(bitmap==null)bitmap=Build.VERSION.SDK_INT>=27?retriever.getScaledFrameAtTime(0,MediaMetadataRetriever.OPTION_CLOSEST_SYNC,480,270):retriever.getFrameAtTime(0,MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                    if(bitmap==null)bitmap=retriever.getFrameAtTime(1_000_000,MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
                     if(bitmap==null)bitmap=retriever.getFrameAtTime(-1);
                     if(bitmap!=null){
                         if(bitmap.getWidth()>480 || bitmap.getHeight()>480){float scale=480f/Math.max(bitmap.getWidth(),bitmap.getHeight());bitmap=Bitmap.createScaledBitmap(bitmap,Math.max(1,(int)(bitmap.getWidth()*scale)),Math.max(1,(int)(bitmap.getHeight()*scale)),true);}
@@ -85,7 +93,7 @@ final class ThumbnailLoader {
     synchronized void close(){closed=true;for(Job job:pending.values())job.result.complete(null);pending.clear();worker.shutdownNow();main.removeCallbacksAndMessages(null);}
     static final class RemoteData extends MediaDataSource {
         private final SmbFile file;private SmbFileInputStream input;private final long size;private long position=0,read=0;
-        private static final int BLOCK=256*1024;
+        private static final int BLOCK=64*1024;
         private final LinkedHashMap<Long,byte[]> blocks=new LinkedHashMap<>(32,.75f,true);
         private final long started=SystemClock.elapsedRealtime();
         private final BooleanSupplier valid;
@@ -102,7 +110,7 @@ final class ThumbnailLoader {
                 if(blockStart>position){input.skip(blockStart-position);position=blockStart;}
                 block=new byte[(int)Math.min(BLOCK,size-blockStart)];int filled=0;
                 while(filled<block.length){int n=input.read(block,filled,block.length-filled);if(n<=0)throw new EOFException("封面读取中断");filled+=n;position+=n;read+=n;}
-                blocks.put(blockStart,block);if(blocks.size()>32)blocks.remove(blocks.keySet().iterator().next());
+                blocks.put(blockStart,block);if(blocks.size()>128)blocks.remove(blocks.keySet().iterator().next());
             }
             int within=(int)(pos-blockStart),n=Math.min(count,block.length-within);System.arraycopy(block,within,buffer,offset,n);return n;
         }
